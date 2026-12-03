@@ -1,0 +1,934 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>중2 과학 6단원 동물과 에너지 - 아~ 입 벌려 퀴즈!</title>
+    <!-- Google Fonts: Jua & Noto Sans KR (밝고 둥글둥글한 교육용 폰트) -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Jua&family=Noto+Sans+KR:wght@500;700;900&display=swap" rel="stylesheet">
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- MediaPipe FaceMesh (카메라 입 벌림 인식용) -->
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/face_mesh.js" crossorigin="anonymous"></script>
+    <!-- Tone.js (효과음 생성용 - 외부 파일 없이 코드로 소리 생성) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+
+    <style>
+        :root {
+            --bg-warm: #FFFDF7;
+            --primary-orange: #FF8A3D;
+            --primary-yellow: #FFD15C;
+            --accent-green: #2ECC71;
+            --accent-red: #FF5E5E;
+            --text-dark: #2C3E50;
+        }
+
+        body {
+            font-family: 'Noto Sans KR', sans-serif;
+            background-color: var(--bg-warm);
+            color: var(--text-dark);
+            margin: 0;
+            padding: 0;
+            overflow-x: hidden;
+            user-select: none;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        .font-jua {
+            font-family: 'Jua', sans-serif;
+        }
+
+        /* 따뜻한 도트 패턴 배경 */
+        .bg-pattern {
+            background-image: radial-gradient(#FFE8B3 2px, transparent 2px);
+            background-size: 32px 32px;
+        }
+
+        /* 카메라 거울 모드 및 둥근 프레임 */
+        .camera-container {
+            position: relative;
+            overflow: hidden;
+            border-radius: 24px;
+            box-shadow: 0 10px 25px rgba(255, 138, 61, 0.2);
+            border: 5px solid #FFD15C;
+            background: #222;
+        }
+
+        video#webcam {
+            transform: scaleX(-1); /* 거울처럼 좌우 반전 */
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+        }
+
+        canvas#overlayCanvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            transform: scaleX(-1);
+            pointer-events: none;
+        }
+
+        /* 입 벌림 게이지 애니메이션 */
+        .mouth-gauge-fill {
+            transition: width 0.08s ease-out, background-color 0.2s;
+        }
+
+        /* 버튼 3D 입체 효과 */
+        .btn-3d {
+            transition: all 0.1s ease;
+            box-shadow: 0 6px 0 rgba(0, 0, 0, 0.15);
+        }
+        .btn-3d:active {
+            transform: translateY(4px);
+            box-shadow: 0 2px 0 rgba(0, 0, 0, 0.15);
+        }
+
+        /* 둥실둥실 떠다니는 애니메이션 */
+        @keyframes float {
+            0%, 100% { transform: translateY(0px); }
+            50% { transform: translateY(-8px); }
+        }
+        .animate-float {
+            animation: float 3s ease-in-out infinite;
+        }
+
+        /* 정답/오답 팝업 애니메이션 */
+        @keyframes popIn {
+            0% { transform: scale(0.7); opacity: 0; }
+            70% { transform: scale(1.05); opacity: 1; }
+            100% { transform: scale(1); opacity: 1; }
+        }
+        .animate-pop {
+            animation: popIn 0.35s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+        }
+    </style>
+</head>
+<body class="bg-pattern min-h-screen flex flex-col justify-between">
+
+    <!-- =========================================================================
+         [선생님 수정 영역] 중2 과학 6단원 '동물과 에너지' 교육과정 퀴즈 데이터
+         - question: 화면에 크게 나올 퀴즈 문장
+         - answer: true(O, 맞다) 또는 false(X, 틀리다)
+         - explanation: 틀렸을 때 2초 동안 보여줄 쉬운 해설
+         ========================================================================= -->
+    <script>
+        const QUIZ_DATA = [
+            // [1] 소화와 영양소
+            {
+                question: "계란(단백질)의 소화는 주로 '위'에서 처음 시작된다.",
+                answer: true,
+                explanation: "정답은 O! 위액 속 '펩신'이라는 소화 효소가 단백질을 분해하기 시작합니다."
+            },
+            {
+                question: "밥(녹말)을 오래 씹으면 단맛이 나는 이유는 침 속 '아밀레이스' 때문이다.",
+                answer: true,
+                explanation: "정답은 O! 입안의 침(아밀레이스)이 녹말을 단맛이 나는 엿당으로 분해해요."
+            },
+            {
+                question: "간에서 만들어지는 '쓸개즙'에는 지방을 직접 분해하는 소화 효소가 들어 있다.",
+                answer: false,
+                explanation: "정답은 X! 쓸개즙에는 소화 효소가 없지만, 지방을 작은 알갱이로 유화시켜 소화를 도와요."
+            },
+            {
+                question: "이자액에는 녹말, 단백질, 지방을 모두 분해하는 소화 효소가 들어 있다.",
+                answer: true,
+                explanation: "정답은 O! 이자액에는 아밀레이스(녹말), 트립신(단백질), 라이페이스(지방)가 모두 있어요."
+            },
+            {
+                question: "지방은 라이페이스에 의해 '지방산'과 '모노글리세리드'로 최종 분해된다.",
+                answer: true,
+                explanation: "정답은 O! 소장에서 지방이 최종 분해되면 지방산과 모노글리세리드가 되어 암죽관으로 흡수돼요."
+            },
+            {
+                question: "소화되어 작아진 영양소는 주로 '대장'의 융털에서 대부분 흡수된다.",
+                answer: false,
+                explanation: "정답은 X! 영양소 흡수는 대부분 '소장' 안쪽 벽의 수많은 융털에서 일어납니다."
+            },
+            {
+                question: "소장 융털의 '모세혈관'으로는 포도당, 아미노산, 무기염류 같은 수용성 영양소가 흡수된다.",
+                answer: true,
+                explanation: "정답은 O! 수용성 영양소는 모세혈관으로, 지용성 영양소는 암죽관으로 흡수됩니다."
+            },
+
+            // [2] 순환 (심장과 혈관, 혈액)
+            {
+                question: "심장에서 나가는 혈액이 흐르는 혈관은 '동맥'이며, 혈관 벽이 두껍고 탄력이 강하다.",
+                answer: true,
+                explanation: "정답은 O! 동맥은 심장의 강한 펌프 압력을 견디기 위해 혈관 벽이 두껍습니다."
+            },
+            {
+                question: "혈액이 거꾸로 흐르는 것을 막아주는 '판막'은 동맥에 가장 많이 발달해 있다.",
+                answer: false,
+                explanation: "정답은 X! 혈압이 낮아 혈액이 역류하기 쉬운 '정맥'에 판막이 있습니다."
+            },
+            {
+                question: "온몸의 조직 세포와 물질 교환이 일어나는 혈관은 '모세혈관'이다.",
+                answer: true,
+                explanation: "정답은 O! 모세혈관은 혈관 벽이 한 겹의 세포층으로 매우 얇고 혈류 속도가 느려 물질 교환에 유리해요."
+            },
+            {
+                question: "심장의 '좌심실'은 온몸으로 혈액을 내보내야 하므로 근육 벽이 가장 두껍다.",
+                answer: true,
+                explanation: "정답은 O! 좌심실은 대동맥을 통해 온몸 끝까지 혈액을 보내기 위해 가장 강하게 수축합니다."
+            },
+            {
+                question: "폐를 지나면서 산소를 풍부하게 얻은 혈액(동맥혈)은 '폐정맥'을 통해 좌심방으로 들어온다.",
+                answer: true,
+                explanation: "정답은 O! 폐정맥은 정맥이지만 폐에서 막 산소를 받아왔기 때문에 선홍색의 동맥혈이 흐릅니다."
+            },
+            {
+                question: "우리 몸속에서 산소를 운반하는 혈구는 '백혈구'이다.",
+                answer: false,
+                explanation: "정답은 X! 산소 운반은 붉은색 헤모글로빈을 가진 '적혈구'가 담당해요. 백혈구는 식균 작용을 합니다."
+            },
+            {
+                question: "상처가 났을 때 혈액을 응고시켜 딱지를 만드는 혈액 성분은 '혈소판'이다.",
+                answer: true,
+                explanation: "정답은 O! 혈소판은 출혈을 막는 혈액 응고 작용을 담당합니다."
+            },
+
+            // [3] 호흡 (호흡 운동과 기체 교환)
+            {
+                question: "폐(허파)에는 근육이 없어서 횡격막(가로막)과 갈비뼈의 움직임으로 호흡 운동이 일어난다.",
+                answer: true,
+                explanation: "정답은 O! 갈비뼈가 올라가고 횡격막이 내려가면 흉강 부피가 커져 공기가 들어옵니다."
+            },
+            {
+                question: "숨을 들이마실 때(들숨)는 갈비뼈가 내려가고 횡격막이 올라간다.",
+                answer: false,
+                explanation: "정답은 X! 들숨 때는 갈비뼈가 '올라가고' 횡격막이 '내려가서' 흉강 부피가 커집니다."
+            },
+            {
+                question: "폐가 수많은 작은 '폐포(허파꽈리)'로 이루어져 있어 공기와 닿는 표면적이 매우 넓다.",
+                answer: true,
+                explanation: "정답은 O! 폐포 덕분에 기체 교환이 빠르고 효율적으로 일어날 수 있어요."
+            },
+            {
+                question: "폐포(허파꽈리)에서 혈액으로 산소가 이동하고, 혈액에서 폐포로 이산화 탄소가 이동한다.",
+                answer: true,
+                explanation: "정답은 O! 기체 농도 차이에 의한 확산 현상으로 기체 교환이 일어납니다."
+            },
+
+            // [4] 배설과 기관계의 통합적 작용
+            {
+                question: "단백질이 세포 호흡에 사용되면 독성이 강한 '암모니아'가 생기며, 이는 콩팥에서 '요소'로 바뀐다.",
+                answer: false,
+                explanation: "정답은 X! 독성이 강한 암모니아는 '간'에서 독성이 약한 요소로 바뀐 뒤 콩팥에서 걸러집니다."
+            },
+            {
+                question: "콩팥에서 오줌을 만드는 기본 단위인 '네프론'은 사구체, 보먼주머니, 세뇨관으로 구성된다.",
+                answer: true,
+                explanation: "정답은 O! 사구체에서 보먼주머니로 여과가 일어나고, 세뇨관을 지나며 재흡수와 분비가 일어납니다."
+            },
+            {
+                question: "콩팥의 네프론에서 사구체로 여과된 포도당과 아미노산은 세뇨관에서 모세혈관으로 100% 재흡수된다.",
+                answer: true,
+                explanation: "정답은 O! 건강한 사람의 오줌에는 영양소인 포도당과 아미노산이 나오지 않습니다."
+            },
+            {
+                question: "크기가 큰 단백질이나 적혈구는 정상적인 경우 사구체에서 보먼주머니로 여과되지 않는다.",
+                answer: true,
+                explanation: "정답은 O! 분자 크기가 큰 단백질과 혈구는 여과되지 않고 혈액에 그대로 남습니다."
+            },
+            {
+                question: "세포 호흡은 영양소와 산소를 이용해 생명 활동에 필요한 '에너지'를 얻는 과정이다.",
+                answer: true,
+                explanation: "정답은 O! 세포 호흡 결과 에너지가 발생하고 물과 이산화 탄소 같은 노폐물이 생깁니다."
+            },
+            {
+                question: "소화, 순환, 호흡, 배설 기관계는 각자 따로 일하며 서로 영향을 주지 않는다.",
+                answer: false,
+                explanation: "정답은 X! 네 기관계가 유기적으로 협력해야 세포 호흡을 통해 에너지를 만들 수 있어요."
+            }
+        ];
+
+        // 게임 설정값 (필요시 수정 가능)
+        const QUESTIONS_PER_GAME = 15; // 한 판당 무작위로 출제할 문제 수 (전체 24문제 중 15문제 선택)
+        const GAME_DURATION_SEC = 120; // 한 판 제한 시간: 2분 (120초)
+        const MOUTH_OPEN_THRESHOLD = 0.055; // 입 벌림 인식 민감도 (숫자가 작을수록 살짝만 벌려도 인식)
+        const HOLD_TIME_MS = 650; // 입을 벌리고 유지해야 하는 시간 (0.65초 - 실수 방지)
+    </script>
+
+    <!-- 상단 헤더 (타이머 & 점수판) -->
+    <header id="gameHeader" class="hidden w-full max-w-5xl mx-auto px-4 pt-4 pb-2 flex items-center justify-between gap-3">
+        <!-- 남은 시간 -->
+        <div class="flex items-center gap-2 bg-white px-4 py-2.5 rounded-2xl shadow-md border-2 border-amber-200">
+            <span class="text-2xl">⏰</span>
+            <div>
+                <div class="text-xs font-bold text-gray-400">남은 시간</div>
+                <div id="timerDisplay" class="font-jua text-2xl sm:text-3xl text-orange-500">02:00</div>
+            </div>
+        </div>
+
+        <!-- 진행 상황 & 점수 -->
+        <div class="flex items-center gap-3">
+            <div class="bg-white px-4 py-2.5 rounded-2xl shadow-md border-2 border-amber-200 text-center">
+                <div class="text-xs font-bold text-gray-400">문제</div>
+                <div id="progressDisplay" class="font-jua text-xl sm:text-2xl text-gray-700">1 / 12</div>
+            </div>
+            <div class="bg-amber-400 px-5 py-2.5 rounded-2xl shadow-md border-2 border-amber-500 text-center text-white">
+                <div class="text-xs font-bold text-amber-100">내 점수</div>
+                <div id="scoreDisplay" class="font-jua text-2xl sm:text-3xl">0점</div>
+            </div>
+        </div>
+    </header>
+
+    <!-- 메인 컨테이너 -->
+    <main class="flex-grow flex items-center justify-center p-4 w-full max-w-5xl mx-auto">
+
+        <!-- 1. 시작 화면 (Start Screen) -->
+        <section id="startScreen" class="w-full max-w-2xl bg-white rounded-3xl p-6 sm:p-10 shadow-xl border-4 border-amber-300 text-center animate-pop">
+            <div class="inline-block bg-amber-100 text-orange-600 font-bold px-4 py-1.5 rounded-full text-sm sm:text-base mb-4">
+                🔬 중2 과학 6단원 • 동물과 에너지 핵심 정복!
+            </div>
+            <h1 class="font-jua text-4xl sm:text-6xl text-gray-800 mb-4 leading-tight">
+                아~ 입 벌려 <span class="text-orange-500">과학 퀴즈!</span>
+            </h1>
+            <p class="text-gray-600 text-lg sm:text-xl font-medium mb-6 leading-relaxed">
+                문제를 읽고 정답이 <strong class="text-green-600">O(맞다)</strong>라고 생각하면<br>
+                카메라를 보고 입을 <strong class="text-orange-500">"아~"</strong> 크게 벌려주세요!<br>
+                <span class="text-sm text-gray-400">(X라고 생각하면 입을 다물고 기다리거나 아래 버튼을 누르세요)</span>
+            </p>
+
+            <!-- 게임 방법 안내 카드 -->
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-8 text-left">
+                <div class="bg-orange-50 p-4 rounded-2xl border-2 border-orange-100">
+                    <div class="text-2xl mb-1">😮 입 벌리기 = O</div>
+                    <p class="text-sm text-gray-600 font-medium">정답이 <b>O(맞다)</b>면 입을 크게 벌려 게이지를 채워요!</p>
+                </div>
+                <div class="bg-blue-50 p-4 rounded-2xl border-2 border-blue-100">
+                    <div class="text-2xl mb-1">🤐 터치/클릭 = X</div>
+                    <p class="text-sm text-gray-600 font-medium"><b>X(틀리다)</b>거나 카메라가 없을 땐 화면의 큰 버튼을 눌러요!</p>
+                </div>
+                <div class="bg-green-50 p-4 rounded-2xl border-2 border-green-100">
+                    <div class="text-2xl mb-1">⏱️ 2분 타임어택</div>
+                    <p class="text-sm text-gray-600 font-medium">총 <b>2분</b> 동안 소화·순환·호흡·배설 단원을 마스터해요!</p>
+                </div>
+            </div>
+
+            <!-- 시작 버튼 영역 -->
+            <div class="flex flex-col sm:flex-row gap-4 justify-center">
+                <button id="startWithCamBtn" class="btn-3d flex-1 bg-orange-500 hover:bg-orange-600 text-white font-jua text-2xl sm:text-3xl py-5 px-6 rounded-2xl flex items-center justify-center gap-3 cursor-pointer">
+                    <span>📷 카메라 켜고 시작!</span>
+                </button>
+                <button id="startTouchOnlyBtn" class="btn-3d bg-amber-100 hover:bg-amber-200 text-amber-900 font-jua text-xl sm:text-2xl py-5 px-6 rounded-2xl flex items-center justify-center gap-2 cursor-pointer">
+                    <span>👆 터치/마우스로 시작</span>
+                </button>
+            </div>
+            <p id="camStatusMsg" class="mt-4 text-sm text-gray-500 font-medium"></p>
+        </section>
+
+        <!-- 2. 게임 진행 화면 (Game Screen) -->
+        <section id="gameScreen" class="hidden w-full flex flex-col gap-4 sm:gap-6">
+            
+            <!-- 상단: 문제 카드 -->
+            <div class="bg-white rounded-3xl p-6 sm:p-8 shadow-lg border-4 border-amber-300 text-center relative overflow-hidden">
+                <div class="inline-block bg-orange-100 text-orange-600 font-jua text-lg sm:text-xl px-4 py-1 rounded-full mb-3">
+                    Q<span id="questionNumber">1</span>. 맞으면 입을 아~ 벌리세요!
+                </div>
+                <h2 id="questionText" class="font-jua text-2xl sm:text-4xl md:text-5xl text-gray-800 leading-snug break-keep py-2">
+                    문제가 여기에 표시됩니다.
+                </h2>
+            </div>
+
+            <!-- 중단: 카메라 뷰 & 터치 조작 패널 -->
+            <div class="grid grid-cols-1 md:grid-cols-12 gap-4 sm:gap-6 items-stretch">
+                
+                <!-- 왼쪽/상단: 카메라 영역 (카메라 모드일 때 표시) -->
+                <div id="cameraWrapper" class="md:col-span-6 flex flex-col justify-between bg-white p-4 rounded-3xl shadow-lg border-4 border-amber-200">
+                    <div class="camera-container aspect-video w-full relative">
+                        <!-- 전면 카메라: playsinline, muted 필수 적용 -->
+                        <video id="webcam" autoplay playsinline muted></video>
+                        <canvas id="overlayCanvas"></canvas>
+                        
+                        <!-- 카메라 안내 뱃지 -->
+                        <div id="faceGuideBadge" class="absolute top-3 left-3 bg-black/60 text-white text-xs sm:text-sm font-bold px-3 py-1.5 rounded-full backdrop-blur-sm">
+                            😊 얼굴을 화면에 비춰주세요
+                        </div>
+
+                        <!-- 입 벌림 홀드 진행률 오버레이 -->
+                        <div id="mouthHoldOverlay" class="hidden absolute inset-0 bg-green-500/30 flex items-center justify-center backdrop-blur-[1px]">
+                            <div class="bg-white px-6 py-3 rounded-2xl shadow-xl text-center">
+                                <div class="font-jua text-2xl sm:text-3xl text-green-600">😮 O 선택 중...</div>
+                                <div class="w-40 h-3 bg-gray-200 rounded-full mt-2 overflow-hidden">
+                                    <div id="holdProgressBar" class="h-full bg-green-500 w-0 transition-all duration-75"></div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 입 벌림 실시간 게이지 바 -->
+                    <div class="mt-3">
+                        <div class="flex justify-between text-xs sm:text-sm font-bold text-gray-600 mb-1">
+                            <span>🤐 입 다물기</span>
+                            <span id="mouthStateText" class="text-orange-500">입을 크게 벌리면 O 선택!</span>
+                            <span>😮 아~ 크게!</span>
+                        </div>
+                        <div class="w-full h-4 bg-gray-200 rounded-full overflow-hidden p-0.5 border border-gray-300">
+                            <div id="mouthGaugeFill" class="mouth-gauge-fill h-full bg-amber-400 rounded-full" style="width: 5%;"></div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 오른쪽/하단: 큰 터치 & 마우스 조작 버튼 (태블릿/노트북 모두 터치하기 쉽게 크게 제작) -->
+                <div id="touchPanel" class="md:col-span-6 flex flex-col justify-center gap-4 bg-white p-5 rounded-3xl shadow-lg border-4 border-amber-200">
+                    <div class="text-center text-gray-500 font-bold text-sm sm:text-base">
+                        👆 버튼을 직접 눌러서 맞힐 수도 있어요!
+                    </div>
+                    <div class="grid grid-cols-2 gap-4 flex-grow min-h-[160px] sm:min-h-[200px]">
+                        <!-- O 버튼 -->
+                        <button id="btnO" class="btn-3d bg-green-500 hover:bg-green-600 active:bg-green-700 text-white rounded-3xl p-4 flex flex-col items-center justify-center gap-2 cursor-pointer border-b-8 border-green-700">
+                            <span class="font-jua text-6xl sm:text-7xl leading-none">O</span>
+                            <span class="font-jua text-xl sm:text-2xl">맞다! (입 벌리기)</span>
+                        </button>
+
+                        <!-- X 버튼 -->
+                        <button id="btnX" class="btn-3d bg-rose-500 hover:bg-rose-600 active:bg-rose-700 text-white rounded-3xl p-4 flex flex-col items-center justify-center gap-2 cursor-pointer border-b-8 border-rose-700">
+                            <span class="font-jua text-6xl sm:text-7xl leading-none">X</span>
+                            <span class="font-jua text-xl sm:text-2xl">틀리다!</span>
+                        </button>
+                    </div>
+                </div>
+
+            </div>
+        </section>
+
+        <!-- 3. 결과 화면 (Result Screen) -->
+        <section id="resultScreen" class="hidden w-full max-w-3xl bg-white rounded-3xl p-6 sm:p-10 shadow-xl border-4 border-amber-300 text-center animate-pop">
+            <div class="text-5xl sm:text-6xl mb-3 animate-float">🏆</div>
+            <h2 class="font-jua text-3xl sm:text-5xl text-gray-800 mb-2">퀴즈 종료! 참 잘했어요!</h2>
+            <p id="resultSubTitle" class="text-gray-500 font-bold text-lg mb-6">오늘 배운 동물과 에너지 단원 개념을 꼭 기억해요!</p>
+
+            <!-- 점수 및 맞힌 개수 요약 카드 -->
+            <div class="grid grid-cols-2 gap-4 max-w-md mx-auto mb-8">
+                <div class="bg-amber-50 border-2 border-amber-200 rounded-2xl p-4">
+                    <div class="text-sm font-bold text-amber-700">최종 점수</div>
+                    <div id="finalScore" class="font-jua text-4xl sm:text-5xl text-orange-500 mt-1">100점</div>
+                </div>
+                <div class="bg-green-50 border-2 border-green-200 rounded-2xl p-4">
+                    <div class="text-sm font-bold text-green-700">맞힌 개수</div>
+                    <div id="finalCorrectCount" class="font-jua text-4xl sm:text-5xl text-green-600 mt-1">10 / 12</div>
+                </div>
+            </div>
+
+            <!-- 틀린 문제 복습 목록 -->
+            <div class="text-left mb-8">
+                <h3 class="font-jua text-2xl text-gray-700 mb-3 flex items-center gap-2">
+                    <span>📝 다시 확인해 볼 문제</span>
+                    <span id="wrongCountBadge" class="bg-rose-100 text-rose-600 text-sm font-sans font-bold px-3 py-0.5 rounded-full">0개</span>
+                </h3>
+                <div id="wrongListContainer" class="max-h-64 overflow-y-auto space-y-3 pr-1">
+                    <!-- 자바스크립트로 틀린 문제 카드가 생성됩니다 -->
+                </div>
+            </div>
+
+            <!-- 다시 하기 버튼 -->
+            <button id="restartBtn" class="btn-3d w-full sm:w-auto bg-orange-500 hover:bg-orange-600 text-white font-jua text-2xl sm:text-3xl py-4 px-12 rounded-2xl cursor-pointer">
+                🔄 다시 하기
+            </button>
+        </section>
+
+    </main>
+
+    <!-- 정답 / 오답 피드백 모달 (틀리면 2초 후 자동 진행) -->
+    <div id="feedbackOverlay" class="hidden fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+        <div id="feedbackCard" class="bg-white rounded-3xl p-6 sm:p-8 max-w-lg w-full text-center shadow-2xl border-4 animate-pop">
+            <div id="feedbackIcon" class="text-6xl sm:text-7xl mb-3">⭕</div>
+            <h3 id="feedbackTitle" class="font-jua text-3xl sm:text-4xl mb-3">정답입니다!</h3>
+            <p id="feedbackExplanation" class="text-gray-700 text-lg sm:text-xl font-bold leading-relaxed bg-gray-50 p-4 rounded-2xl border border-gray-200">
+                해설 내용이 여기에 나옵니다.
+            </p>
+            <div id="feedbackTimerText" class="mt-4 text-sm font-bold text-gray-400">
+                잠시 후 다음 문제로 넘어갑니다...
+            </div>
+        </div>
+    </div>
+
+    <!-- 하단 푸터 -->
+    <footer class="text-center py-3 text-xs sm:text-sm text-gray-400 font-medium">
+        건강한 습관 만들기 프로젝트 • 카메라 또는 터치로 재미있게 배워요!
+    </footer>
+
+    <!-- =========================================================================
+         게임 로직 및 카메라 입 벌림 인식 스크립트
+         ========================================================================= -->
+    <script>
+        // --- 상태 관리 변수 ---
+        let currentQuestions = [];
+        let currentIndex = 0;
+        let score = 0;
+        let correctCount = 0;
+        let wrongAnswers = []; // 틀린 문제 저장 배열
+        let timeLeft = GAME_DURATION_SEC;
+        let timerInterval = null;
+        let isAnsweringLocked = false; // 피드백 중 중복 입력 방지
+        let useCameraMode = false;
+
+        // 입 벌림 감지용 변수
+        let mouthOpenStartTime = null;
+        let faceMeshInstance = null;
+        let cameraInstance = null;
+
+        // --- DOM 요소 참조 ---
+        const startScreen = document.getElementById('startScreen');
+        const gameScreen = document.getElementById('gameScreen');
+        const resultScreen = document.getElementById('resultScreen');
+        const gameHeader = document.getElementById('gameHeader');
+
+        const timerDisplay = document.getElementById('timerDisplay');
+        const progressDisplay = document.getElementById('progressDisplay');
+        const scoreDisplay = document.getElementById('scoreDisplay');
+
+        const questionNumber = document.getElementById('questionNumber');
+        const questionText = document.getElementById('questionText');
+
+        const cameraWrapper = document.getElementById('cameraWrapper');
+        const touchPanel = document.getElementById('touchPanel');
+        const webcamVideo = document.getElementById('webcam');
+        const overlayCanvas = document.getElementById('overlayCanvas');
+        const canvasCtx = overlayCanvas.getContext('2d');
+        const faceGuideBadge = document.getElementById('faceGuideBadge');
+        const mouthGaugeFill = document.getElementById('mouthGaugeFill');
+        const mouthStateText = document.getElementById('mouthStateText');
+        const mouthHoldOverlay = document.getElementById('mouthHoldOverlay');
+        const holdProgressBar = document.getElementById('holdProgressBar');
+
+        const feedbackOverlay = document.getElementById('feedbackOverlay');
+        const feedbackCard = document.getElementById('feedbackCard');
+        const feedbackIcon = document.getElementById('feedbackIcon');
+        const feedbackTitle = document.getElementById('feedbackTitle');
+        const feedbackExplanation = document.getElementById('feedbackExplanation');
+        const feedbackTimerText = document.getElementById('feedbackTimerText');
+
+        // --- 효과음 시스템 (Tone.js 웹 오디오 합성 - 외부 파일 불필요) ---
+        let synth = null;
+        function initAudio() {
+            if (!synth && typeof Tone !== 'undefined') {
+                synth = new Tone.PolySynth(Tone.Synth).toDestination();
+            }
+            if (Tone.context && Tone.context.state !== 'running') {
+                Tone.start();
+            }
+        }
+
+        function playSound(type) {
+            try {
+                initAudio();
+                if (!synth) return;
+                const now = Tone.now();
+                if (type === 'correct') {
+                    // 밝은 딩동댕 화음
+                    synth.triggerAttackRelease("C5", "16n", now);
+                    synth.triggerAttackRelease("E5", "16n", now + 0.08);
+                    synth.triggerAttackRelease("G5", "8n", now + 0.16);
+                } else if (type === 'wrong') {
+                    // 부드러운 땡 효과음
+                    synth.triggerAttackRelease("E3", "8n", now);
+                    synth.triggerAttackRelease("Eb3", "4n", now + 0.15);
+                } else if (type === 'finish') {
+                    // 종료 팡파레
+                    synth.triggerAttackRelease(["C4", "E4", "G4", "C5"], "4n", now);
+                }
+            } catch (e) {
+                console.warn("오디오 재생 건너뜀:", e);
+            }
+        }
+
+        // --- 배열 섞기 (매 판마다 문제 순서 랜덤) ---
+        function shuffleArray(array) {
+            const arr = [...array];
+            for (let i = arr.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [arr[i], arr[j]] = [arr[j], arr[i]];
+            }
+            return arr;
+        }
+
+        // --- 카메라 및 MediaPipe FaceMesh 초기화 ---
+        async function setupCamera() {
+            const camStatusMsg = document.getElementById('camStatusMsg');
+            camStatusMsg.textContent = "📷 카메라와 얼굴 인식 AI를 준비하고 있어요... 잠시만 기다려주세요!";
+
+            try {
+                // 전면 카메라(facingMode: 'user') 요청
+                const stream = await navigator.mediaDevices.getUserMedia({
+                    video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
+                    audio: false
+                });
+                webcamVideo.srcObject = stream;
+                await webcamVideo.play();
+
+                // MediaPipe FaceMesh 설정
+                if (!faceMeshInstance) {
+                    faceMeshInstance = new FaceMesh({
+                        locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/${file}`
+                    });
+
+                    faceMeshInstance.setOptions({
+                        maxNumFaces: 1,
+                        refineLandmarks: false,
+                        minDetectionConfidence: 0.5,
+                        minTrackingConfidence: 0.5
+                    });
+
+                    faceMeshInstance.onResults(onFaceResults);
+                }
+
+                // 비디오 프레임 처리 루프
+                useCameraMode = true;
+                processVideoFrame();
+                camStatusMsg.textContent = "";
+                return true;
+
+            } catch (err) {
+                console.error("카메라 접근 실패:", err);
+                camStatusMsg.innerHTML = `<span class="text-rose-500">⚠️ 카메라를 찾을 수 없거나 권한이 거부되어 '터치/마우스 모드'로 시작합니다!</span>`;
+                useCameraMode = false;
+                await new Promise(r => setTimeout(r, 1500));
+                return false;
+            }
+        }
+
+        async function processVideoFrame() {
+            if (!useCameraMode) return;
+            if (webcamVideo.readyState >= 2 && faceMeshInstance) {
+                try {
+                    await faceMeshInstance.send({ image: webcamVideo });
+                } catch (e) {
+                    // 프레임 처리 중 일시적 오류 무시
+                }
+            }
+            requestAnimationFrame(processVideoFrame);
+        }
+
+        // --- 얼굴 랜드마크 분석 및 입 벌림 계산 ---
+        function onFaceResults(results) {
+            // 캔버스 크기 동기화
+            if (overlayCanvas.width !== webcamVideo.videoWidth) {
+                overlayCanvas.width = webcamVideo.videoWidth;
+                overlayCanvas.height = webcamVideo.videoHeight;
+            }
+            canvasCtx.clearRect(0, 0, overlayCanvas.width, overlayCanvas.height);
+
+            if (!results.multiFaceLandmarks || results.multiFaceLandmarks.length === 0) {
+                faceGuideBadge.textContent = "🔍 얼굴을 카메라 중앙에 맞춰주세요";
+                faceGuideBadge.className = "absolute top-3 left-3 bg-rose-500/80 text-white text-xs sm:text-sm font-bold px-3 py-1.5 rounded-full";
+                resetMouthHold();
+                return;
+            }
+
+            faceGuideBadge.textContent = "✅ 얼굴 인식 완료! O면 입을 벌리세요";
+            faceGuideBadge.className = "absolute top-3 left-3 bg-green-600/80 text-white text-xs sm:text-sm font-bold px-3 py-1.5 rounded-full";
+
+            const landmarks = results.multiFaceLandmarks[0];
+
+            // 주요 랜드마크 인덱스 (MediaPipe FaceMesh 기준)
+            // 13: 윗입술 안쪽 중앙, 14: 아랫입술 안쪽 중앙
+            // 10: 이마 최상단, 152: 턱 끝 (얼굴 세로 길이 정규화용)
+            const upperLip = landmarks[13];
+            const lowerLip = landmarks[14];
+            const forehead = landmarks[10];
+            const chin = landmarks[152];
+
+            // 유클리드 거리 계산
+            const mouthDist = Math.hypot(upperLip.x - lowerLip.x, upperLip.y - lowerLip.y);
+            const faceHeight = Math.hypot(forehead.x - chin.x, forehead.y - chin.y);
+
+            // 얼굴 크기에 따른 입 벌림 비율 계산 (카메라와 멀거나 가까워도 일정하게 인식)
+            const openRatio = faceHeight > 0 ? (mouthDist / faceHeight) : 0;
+
+            // 게이지 UI 업데이트 (0% ~ 100%)
+            const gaugePercent = Math.min(100, Math.max(5, (openRatio / (MOUTH_OPEN_THRESHOLD * 1.4)) * 100));
+            mouthGaugeFill.style.width = `${gaugePercent}%`;
+
+            // 입술 위치에 시각적 가이드 점 그리기
+            const w = overlayCanvas.width;
+            const h = overlayCanvas.height;
+            canvasCtx.fillStyle = openRatio >= MOUTH_OPEN_THRESHOLD ? "#2ECC71" : "#FFD15C";
+            canvasCtx.beginPath();
+            canvasCtx.arc(upperLip.x * w, upperLip.y * h, 5, 0, 2 * Math.PI);
+            canvasCtx.arc(lowerLip.x * w, lowerLip.y * h, 5, 0, 2 * Math.PI);
+            canvasCtx.fill();
+
+            // 피드백 화면이 떠 있거나 게임 중이 아니면 입 벌림 선택 판정 중지
+            if (isAnsweringLocked || gameScreen.classList.contains('hidden')) {
+                resetMouthHold();
+                return;
+            }
+
+            // 입 벌림 임계값 초과 여부 확인
+            if (openRatio >= MOUTH_OPEN_THRESHOLD) {
+                mouthGaugeFill.classList.remove('bg-amber-400');
+                mouthGaugeFill.classList.add('bg-green-500');
+                mouthStateText.textContent = "😮 좋아요! 잠깐 유지하세요!";
+
+                if (!mouthOpenStartTime) {
+                    mouthOpenStartTime = Date.now();
+                }
+
+                const elapsed = Date.now() - mouthOpenStartTime;
+                const holdPercent = Math.min(100, (elapsed / HOLD_TIME_MS) * 100);
+
+                mouthHoldOverlay.classList.remove('hidden');
+                holdProgressBar.style.width = `${holdPercent}%`;
+
+                // 설정된 시간(0.65초) 이상 입을 벌리고 있으면 'O(true)' 정답 제출!
+                if (elapsed >= HOLD_TIME_MS) {
+                    resetMouthHold();
+                    submitAnswer(true);
+                }
+            } else {
+                mouthGaugeFill.classList.remove('bg-green-500');
+                mouthGaugeFill.classList.add('bg-amber-400');
+                mouthStateText.textContent = "입을 크게 벌리면 O 선택!";
+                resetMouthHold();
+            }
+        }
+
+        function resetMouthHold() {
+            mouthOpenStartTime = null;
+            mouthHoldOverlay.classList.add('hidden');
+            holdProgressBar.style.width = '0%';
+        }
+
+        // --- 게임 시작 ---
+        async function startGame(withCamera) {
+            initAudio();
+
+            if (withCamera) {
+                const camSuccess = await setupCamera();
+                useCameraMode = camSuccess;
+            } else {
+                useCameraMode = false;
+            }
+
+            // 카메라 모드 여부에 따라 레이아웃 조정
+            if (useCameraMode) {
+                cameraWrapper.classList.remove('hidden');
+                touchPanel.classList.remove('md:col-span-12');
+                touchPanel.classList.add('md:col-span-6');
+            } else {
+                cameraWrapper.classList.add('hidden');
+                touchPanel.classList.remove('md:col-span-6');
+                touchPanel.classList.add('md:col-span-12');
+            }
+
+            // 게임 데이터 초기화 (전체 문제 중 QUESTIONS_PER_GAME 개수만큼 무작위 추출)
+            currentQuestions = shuffleArray(QUIZ_DATA).slice(0, QUESTIONS_PER_GAME);
+            currentIndex = 0;
+            score = 0;
+            correctCount = 0;
+            wrongAnswers = [];
+            timeLeft = GAME_DURATION_SEC;
+            isAnsweringLocked = false;
+
+            // 화면 전환
+            startScreen.classList.add('hidden');
+            resultScreen.classList.add('hidden');
+            gameHeader.classList.remove('hidden');
+            gameScreen.classList.remove('hidden');
+
+            updateScoreAndProgress();
+            renderCurrentQuestion();
+            startTimer();
+        }
+
+        // --- 타이머 작동 ---
+        function startTimer() {
+            clearInterval(timerInterval);
+            updateTimerDisplay();
+
+            timerInterval = setInterval(() => {
+                // 피드백 창이 떠 있는 동안은 시간이 흐르지 않도록 배려 (학생들이 해설을 읽을 시간 보장)
+                if (isAnsweringLocked) return;
+
+                timeLeft--;
+                updateTimerDisplay();
+
+                if (timeLeft <= 0) {
+                    clearInterval(timerInterval);
+                    endGame();
+                }
+            }, 1000);
+        }
+
+        function updateTimerDisplay() {
+            const minutes = Math.floor(timeLeft / 60);
+            const seconds = timeLeft % 60;
+            timerDisplay.textContent = `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
+
+            if (timeLeft <= 15) {
+                timerDisplay.classList.add('text-rose-600', 'animate-pulse');
+            } else {
+                timerDisplay.classList.remove('text-rose-600', 'animate-pulse');
+            }
+        }
+
+        // --- 현재 문제 화면 표시 ---
+        function renderCurrentQuestion() {
+            if (currentIndex >= currentQuestions.length) {
+                endGame();
+                return;
+            }
+
+            const q = currentQuestions[currentIndex];
+            questionNumber.textContent = currentIndex + 1;
+            questionText.textContent = q.question;
+            updateScoreAndProgress();
+            resetMouthHold();
+        }
+
+        function updateScoreAndProgress() {
+            progressDisplay.textContent = `${Math.min(currentIndex + 1, currentQuestions.length)} / ${currentQuestions.length}`;
+            scoreDisplay.textContent = `${score}점`;
+        }
+
+        // --- 정답 제출 및 피드백 처리 ---
+        function submitAnswer(userAnswer) {
+            if (isAnsweringLocked) return;
+            isAnsweringLocked = true;
+
+            const currentQ = currentQuestions[currentIndex];
+            const isCorrect = (userAnswer === currentQ.answer);
+
+            if (isCorrect) {
+                // 정답 처리
+                playSound('correct');
+                correctCount++;
+                // 문제당 배점 (총 100점 만점 기준 환산 또는 개당 10점)
+                score += 10;
+                updateScoreAndProgress();
+
+                showFeedbackModal(
+                    true,
+                    "정답입니다! 참 잘했어요!",
+                    currentQ.explanation,
+                    1200 // 정답은 1.2초 후 경쾌하게 다음 문제로 이동
+                );
+            } else {
+                // 오답 처리: 요청사항에 따라 "틀리면 2초 후 정답 피드백" 제공
+                playSound('wrong');
+                wrongAnswers.push({
+                    question: currentQ.question,
+                    correctAnswer: currentQ.answer ? "O (맞다)" : "X (틀리다)",
+                    explanation: currentQ.explanation
+                });
+
+                showFeedbackModal(
+                    false,
+                    `아쉬워요! 정답은 [ ${currentQ.answer ? 'O' : 'X'} ] 입니다`,
+                    currentQ.explanation,
+                    2000 // 틀리면 정확히 2초(2000ms) 동안 정답 피드백 표시 후 다음 문제로
+                );
+            }
+        }
+
+        // --- 피드백 모달 표시 ---
+        function showFeedbackModal(isCorrect, title, explanation, delayMs) {
+            feedbackOverlay.classList.remove('hidden');
+
+            if (isCorrect) {
+                feedbackCard.className = "bg-white rounded-3xl p-6 sm:p-8 max-w-lg w-full text-center shadow-2xl border-8 border-green-400 animate-pop";
+                feedbackIcon.textContent = "🎉";
+                feedbackTitle.textContent = title;
+                feedbackTitle.className = "font-jua text-3xl sm:text-4xl mb-3 text-green-600";
+                feedbackTimerText.textContent = "다음 문제로 넘어갑니다!";
+            } else {
+                feedbackCard.className = "bg-white rounded-3xl p-6 sm:p-8 max-w-lg w-full text-center shadow-2xl border-8 border-rose-400 animate-pop";
+                feedbackIcon.textContent = "💡";
+                feedbackTitle.textContent = title;
+                feedbackTitle.className = "font-jua text-3xl sm:text-4xl mb-3 text-rose-600";
+                feedbackTimerText.textContent = "2초 후 다음 문제로 넘어갑니다...";
+            }
+
+            feedbackExplanation.textContent = explanation;
+
+            setTimeout(() => {
+                feedbackOverlay.classList.add('hidden');
+                currentIndex++;
+                isAnsweringLocked = false;
+                renderCurrentQuestion();
+            }, delayMs);
+        }
+
+        // --- 게임 종료 및 결과 화면 렌더링 ---
+        function endGame() {
+            clearInterval(timerInterval);
+            isAnsweringLocked = true;
+            playSound('finish');
+
+            gameHeader.classList.add('hidden');
+            gameScreen.classList.add('hidden');
+            feedbackOverlay.classList.add('hidden');
+            resultScreen.classList.remove('hidden');
+
+            // 결과 수치 표시
+            document.getElementById('finalScore').textContent = `${score}점`;
+            document.getElementById('finalCorrectCount').textContent = `${correctCount} / ${currentQuestions.length}`;
+            document.getElementById('wrongCountBadge').textContent = `${wrongAnswers.length}개`;
+
+            const wrongListContainer = document.getElementById('wrongListContainer');
+            wrongListContainer.innerHTML = '';
+
+            if (wrongAnswers.length === 0) {
+                wrongListContainer.innerHTML = `
+                    <div class="bg-green-50 border-2 border-green-200 rounded-2xl p-6 text-center">
+                        <div class="text-4xl mb-2">🌟</div>
+                        <div class="font-jua text-2xl text-green-700">완벽해요! 틀린 문제가 하나도 없습니다!</div>
+                        <p class="text-sm text-green-600 mt-1">중2 과학 '동물과 에너지' 마스터로 임명합니다!</p>
+                    </div>
+                `;
+            } else {
+                wrongAnswers.forEach((item, idx) => {
+                    const card = document.createElement('div');
+                    card.className = "bg-rose-50/70 border-2 border-rose-200 rounded-2xl p-4";
+                    card.innerHTML = `
+                        <div class="flex items-start justify-between gap-2 mb-1">
+                            <span class="font-bold text-gray-800 text-base sm:text-lg leading-snug">
+                                ${idx + 1}. ${item.question}
+                            </span>
+                            <span class="shrink-0 bg-rose-500 text-white font-jua text-sm px-3 py-1 rounded-full">
+                                정답: ${item.correctAnswer}
+                            </span>
+                        </div>
+                        <p class="text-sm sm:text-base text-gray-600 font-medium mt-1">
+                            👉 ${item.explanation}
+                        </p>
+                    `;
+                    wrongListContainer.appendChild(card);
+                });
+            }
+        }
+
+        // --- 이벤트 리스너 등록 ---
+        document.getElementById('startWithCamBtn').addEventListener('click', () => startGame(true));
+        document.getElementById('startTouchOnlyBtn').addEventListener('click', () => startGame(false));
+
+        // O / X 터치 & 클릭 버튼
+        document.getElementById('btnO').addEventListener('click', () => submitAnswer(true));
+        document.getElementById('btnX').addEventListener('click', () => submitAnswer(false));
+
+        // 키보드 화살표/단축키 지원 (강사용 노트북 편의 기능: 왼쪽/O키 = O, 오른쪽/X키 = X)
+        window.addEventListener('keydown', (e) => {
+            if (gameScreen.classList.contains('hidden') || isAnsweringLocked) return;
+            if (e.key === 'ArrowLeft' || e.key.toLowerCase() === 'o') {
+                submitAnswer(true);
+            } else if (e.key === 'ArrowRight' || e.key.toLowerCase() === 'x') {
+                submitAnswer(false);
+            }
+        });
+
+        // 다시 하기 버튼
+        document.getElementById('restartBtn').addEventListener('click', () => {
+            // 기존 카메라 스트림이 살아있으면 그대로 재활용하여 빠르게 재시작
+            startGame(useCameraMode);
+        });
+    </script>
+</body>
+</html>
